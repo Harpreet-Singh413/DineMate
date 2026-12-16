@@ -1,0 +1,23 @@
+[project]
+name = "dinemate"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Harpreet-Singh413", email = "harpreetsinghbassan0307@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "groq>=1.7.0",
+    "langchain>=1.7.0",
+    "langchain-groq>=1.2.1",
+    "langgraph>=1.3.3",
+    "python-dotenv>=1.2.4",
+]
+
+[project.scripts]
+dinemate = "dinemate:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
