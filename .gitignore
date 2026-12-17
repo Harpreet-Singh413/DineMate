@@ -6,9 +6,19 @@ dist/
 wheels/
 *.egg-info
 
-# Virtual environments
+# Virtual environments & env files
 .venv
 .env
+.env.*
+!.env.example
 
 #database 
 restaurant.db
+*.db
+
+# Test cache
+.pytest_cache/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/

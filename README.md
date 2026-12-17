@@ -51,11 +51,29 @@ GROQ_MODEL=openai/gpt-oss-20b   # optional
 ```
 
 ## Run
+
+### Option 1: FastAPI Backend + React Frontend (Recommended)
+
+1. Start the FastAPI backend (`backend/dinemate/api.py`):
 ```bash
-python restaurant_agent.py
+uv run uvicorn dinemate.api:app --reload --port 8000
+```
+2. In a second terminal, start the React frontend (`frontend/`, Vite proxies `/api` to port `8000`):
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173`.
+
+*(Optional production single-server mode: run `npm run build` inside `frontend/`, then start only `uv run uvicorn dinemate.api:app --port 8000` and open `http://localhost:8000`.)*
+
+### Option 2: Original CLI Mode
+```bash
+uv run python backend/restaurant_agent.py
 ```
 
-The first run creates `restaurant.db` with sample stock: dosa (10), idli (5) and biryani (2). Delete the file to reset stock.
+The first run creates `restaurant.db` with sample stock: dosa (10), idli (5) and biryani (2). Delete the file to reset stock (or click **Reset Stock** in the UI).
 
 ## Example inputs
 - `2 dosa and 1 idli`, then `yes`
