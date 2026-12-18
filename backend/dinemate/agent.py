@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import random
 import sqlite3
+from threading import Lock
 from typing import Literal, TypedDict
 
 from dotenv import load_dotenv
@@ -22,6 +23,8 @@ DEFAULT_MENU: list[tuple[str, int]] = [("dosa", 10), ("idli", 5), ("biryani", 2)
 
 # ---------- database ----------
 def init_db() -> None:
+    if DB != ":memory:":
+        Path(DB).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB, timeout=5.0)
     with conn:
         conn.execute(
@@ -81,6 +84,7 @@ class Parsed(BaseModel):
 
 
 llm = None
+_llm_lock = Lock()
 
 
 def get_model_name() -> str:
@@ -90,10 +94,12 @@ def get_model_name() -> str:
 def get_llm():
     global llm
     if llm is None:
-        llm = ChatGroq(
-            model=get_model_name(),
-            temperature=0,
-        ).with_structured_output(Parsed)
+        with _llm_lock:
+            if llm is None:
+                llm = ChatGroq(
+                    model=get_model_name(),
+                    temperature=0,
+                ).with_structured_output(Parsed)
     return llm
 
 
@@ -134,7 +140,13 @@ def understand(state: State) -> Command[Literal["check_stock", "customer", "good
     items: dict[str, int] = {}
     for i in p.items:
         name = i.dish.strip().lower()
-        items[name] = items.get(name, 0) + i.qty
+        if name:
+            items[name] = items.get(name, 0) + i.qty
+    if not items:
+        return Command(
+            goto="customer",
+            update={"reply": "Sorry, I can only help with food orders."},
+        )
     return Command(goto="check_stock", update={"items": items})
 
 
@@ -163,10 +175,14 @@ def explain(state: State) -> Command[Literal["customer", "goodbye"]]:
 
 
 def confirm(state: State) -> Command[Literal["reserve", "customer"]]:
-    answer = interrupt(f"Confirm order {state['items']}? (yes/no)")
+    summary = ", ".join(f"{qty}x {dish}" for dish, qty in state["items"].items())
+    answer = interrupt(f"Confirm order ({summary})? (yes/no)")
     if answer.strip().lower() in ("yes", "y"):
         return Command(goto="reserve")
-    return Command(goto="customer", update={"reply": "Okay, what would you like instead?"})
+    return Command(
+        goto="customer",
+        update={"reply": "Okay, what would you like instead?", "items": {}},
+    )
 
 
 def reserve(state: State) -> Command[Literal["cook", "explain"]]:

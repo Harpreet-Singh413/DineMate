@@ -54,8 +54,9 @@ GROQ_MODEL=openai/gpt-oss-20b   # optional
 
 ### Option 1: FastAPI Backend + React Frontend (Recommended)
 
-1. Start the FastAPI backend (`backend/dinemate/api.py`):
+1. Start the FastAPI backend (`backend/`):
 ```bash
+cd backend
 uv run uvicorn dinemate.api:app --reload --port 8000
 ```
 2. In a second terminal, start the React frontend (`frontend/`, Vite proxies `/api` to port `8000`):
@@ -66,11 +67,12 @@ npm run dev
 ```
 Open `http://localhost:5173`.
 
-*(Optional production single-server mode: run `npm run build` inside `frontend/`, then start only `uv run uvicorn dinemate.api:app --port 8000` and open `http://localhost:8000`.)*
+*(Optional production single-server mode: run `npm run build` inside `frontend/`, then start only `cd backend && uv run uvicorn dinemate.api:app --port 8000` and open `http://localhost:8000`.)*
 
 ### Option 2: Original CLI Mode
 ```bash
-uv run python backend/restaurant_agent.py
+cd backend
+uv run python restaurant_agent.py
 ```
 
 The first run creates `restaurant.db` with sample stock: dosa (10), idli (5) and biryani (2). Delete the file to reset stock (or click **Reset Stock** in the UI).
@@ -89,3 +91,16 @@ The first run creates `restaurant.db` with sample stock: dosa (10), idli (5) and
 
 ## Do not commit
 Add these to `.gitignore`: `.env`, `.venv/`, `restaurant.db`
+
+## Deploy (`backend/` on Render + `frontend/` on Vercel)
+
+1. **Backend on Render (Docker):**
+   - Create a Web Service with **Root Directory** = `backend` and **Language** = `Docker` (uses `backend/Dockerfile`, or deploy via root `render.yaml`).
+   - **Health Check Path:** `/api/health`
+   - **Environment Variables:**
+     - `GROQ_API_KEY`: your Groq API key
+     - `GROQ_MODEL`: `openai/gpt-oss-20b` (optional)
+     - `CORS_ORIGINS`: your Vercel frontend URL (e.g. `https://dinemate.vercel.app`, or `*`)
+2. **Frontend on Vercel:**
+   - Import the repo with **Root Directory** = `frontend` (Vite preset).
+   - **Environment Variable:** `VITE_API_BASE_URL` = your Render backend URL (e.g. `https://dinemate-backend.onrender.com`, no trailing slash).

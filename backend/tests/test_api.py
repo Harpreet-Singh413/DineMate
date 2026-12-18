@@ -56,6 +56,8 @@ def test_happy_order_flow(client, monkeypatch):
     s1 = step1.json()["session"]
     assert s1["status"] == "awaiting_confirmation"
     assert s1["items"] == {"dosa": 2, "idli": 1}
+    assert s1["messages"][-1]["content"] == "Please confirm your order:"
+    assert "{" not in (s1["prompt"] or "")
 
     step2 = client.post(
         f"/api/sessions/{sess['session_id']}/messages",
@@ -166,3 +168,44 @@ def test_not_found_session(client):
         == 404
     )
     assert client.delete("/api/sessions/doesnotexist").status_code == 404
+
+
+def test_decline_confirmation_clears_basket(client, monkeypatch):
+    class FakeLLM:
+        def invoke(self, _msgs):
+            return agent.Parsed(
+                intent="order",
+                items=[agent.Item(dish="dosa", qty=2)],
+            )
+
+    monkeypatch.setattr(agent, "llm", FakeLLM())
+    sid = client.post("/api/sessions").json()["session_id"]
+
+    r1 = client.post(f"/api/sessions/{sid}/messages", json={"message": "2 dosa"}).json()
+    assert r1["session"]["status"] == "awaiting_confirmation"
+    assert r1["session"]["items"] == {"dosa": 2}
+
+    r2 = client.post(f"/api/sessions/{sid}/messages", json={"message": "no"}).json()
+    assert r2["session"]["status"] == "awaiting_input"
+    assert r2["session"]["items"] == {}
+    assert "what would you like instead" in r2["session"]["prompt"].lower()
+
+
+def test_session_pruning_and_nested_db_init(client, tmp_path, monkeypatch):
+    nested_db = tmp_path / "render_data" / "sub" / "restaurant.db"
+    monkeypatch.setattr(agent, "DB", str(nested_db))
+    agent.init_db()
+    assert nested_db.is_file()
+
+    monkeypatch.setattr(api, "MAX_SESSIONS", 2)
+    s1 = client.post("/api/sessions").json()["session_id"]
+    s2 = client.post("/api/sessions").json()["session_id"]
+    s3 = client.post("/api/sessions").json()["session_id"]
+
+    assert len(api._sessions) == 2
+    assert client.get(f"/api/sessions/{s1}").status_code == 404
+    assert client.get(f"/api/sessions/{s2}").status_code == 200
+    assert client.get(f"/api/sessions/{s3}").status_code == 200
+
+    health = client.get("/api/health").json()
+    assert "groq_configured" in health

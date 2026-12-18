@@ -5,6 +5,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import logging
 import os
 from pathlib import Path
 from typing import Any, Literal
@@ -86,6 +87,7 @@ class HealthResponse(BaseModel):
     status: Literal["ok"]
     model: str
     active_sessions: int
+    groq_configured: bool
 
 
 @dataclass
@@ -122,8 +124,29 @@ class _SessionRecord:
 
 
 # ---------- in-memory session store (mirrors InMemorySaver) ----------
+logger = logging.getLogger("dinemate.api")
 _sessions: dict[str, _SessionRecord] = {}
 _table_counter = 0
+MAX_SESSIONS = max(1, int(os.getenv("MAX_SESSIONS", "200")))
+
+
+def _delete_checkpointer_thread(thread_id: str) -> None:
+    checkpointer = getattr(agent.app, "checkpointer", None)
+    delete_thread = getattr(checkpointer, "delete_thread", None)
+    if callable(delete_thread):
+        try:
+            delete_thread(thread_id)
+        except Exception:
+            logger.debug("Failed to delete checkpointer thread %s", thread_id, exc_info=True)
+
+
+def _prune_sessions_if_needed() -> None:
+    while len(_sessions) >= MAX_SESSIONS:
+        completed = [s for s in _sessions.values() if s.status == "completed"]
+        candidates = completed or list(_sessions.values())
+        oldest = min(candidates, key=lambda s: s.updated_at)
+        _sessions.pop(oldest.session_id, None)
+        _delete_checkpointer_thread(oldest.session_id)
 
 
 def _build_menu_response() -> MenuResponse:
@@ -393,7 +416,7 @@ _cors_origins = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
-    allow_credentials=True,
+    allow_credentials="*" not in _cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -401,10 +424,12 @@ app.add_middleware(
 
 @app.get("/api/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
+    agent.init_db()
     return HealthResponse(
         status="ok",
         model=agent.get_model_name(),
         active_sessions=len(_sessions),
+        groq_configured=bool(os.getenv("GROQ_API_KEY")),
     )
 
 
@@ -432,6 +457,7 @@ async def list_sessions() -> list[SessionResponse]:
 async def create_session(payload: CreateSessionRequest | None = None) -> SessionResponse:
     global _table_counter
     agent.init_db()
+    _prune_sessions_if_needed()
     _table_counter += 1
     session_id = uuid4().hex[:12]
     custom_label = payload.table_label.strip() if payload and payload.table_label else ""
@@ -486,6 +512,7 @@ async def delete_session(session_id: str) -> None:
     if session_id not in _sessions:
         raise HTTPException(status_code=404, detail="Session not found")
     _sessions.pop(session_id, None)
+    _delete_checkpointer_thread(session_id)
 
 
 @app.post("/api/sessions/{session_id}/messages", response_model=SendMessageResponse)
@@ -512,6 +539,7 @@ async def send_message(
                 _step_graph_session, session_id, text
             )
         except Exception as exc:
+            logger.exception("Agent failed while processing message for session %s", session_id)
             raise HTTPException(
                 status_code=502,
                 detail=f"Agent failed to process message: {exc}",
@@ -548,7 +576,7 @@ async def send_message(
                 ChatMessage(
                     id=uuid4().hex[:10],
                     role="assistant",
-                    content=prompt or "Confirm your order? (yes/no)",
+                    content="Please confirm your order:",
                     timestamp=now,
                     kind="confirm",
                     meta={"items": record.items},
@@ -621,6 +649,16 @@ if _FRONTEND_DIST.is_dir():
         ):
             return FileResponse(candidate)
         return FileResponse(_FRONTEND_DIST / "index.html")
+else:
+
+    @app.get("/", include_in_schema=False)
+    async def root_status() -> dict[str, str]:
+        return {
+            "service": "DineMate API",
+            "status": "ok",
+            "health": "/api/health",
+            "docs": "/docs",
+        }
 
 
 def run() -> None:

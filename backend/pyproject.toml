@@ -1,8 +1,7 @@
 [project]
 name = "dinemate"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
+description = "DineMate restaurant ordering LangGraph agent and FastAPI backend"
 authors = [
     { name = "Harpreet-Singh413", email = "harpreetsinghbassan0307@gmail.com" }
 ]
@@ -26,10 +25,10 @@ requires = ["uv_build>=0.13.6,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-root = "backend"
+module-root = ""
 
 [tool.pytest.ini_options]
-testpaths = ["backend/tests"]
+testpaths = ["tests"]
 
 [dependency-groups]
 dev = [
